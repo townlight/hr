@@ -14,7 +14,7 @@ python -m ruff check .
 bash scripts/verify-release.sh
 ```
 
-Townlight HR may depend on `civiccore==0.3.0`. Townlight Core must never import Townlight HR. Do not import from Townlight Core placeholder packages.
+Townlight HR may depend on `townlight-core==1.3.0.dev4`. Townlight Core must never import Townlight HR. Do not import from Townlight Core placeholder packages.
 
 ## CHECK TESTS TWICE RULE (Scott, Dec 10 2026) - every project, every agent, every time
 
