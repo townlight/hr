@@ -25,10 +25,11 @@ Not shipped yet
 
 Install and run locally
 
-Townlight HR v0.1.1 is pinned to civiccore==0.3.0.
+Townlight HR v0.1.1 is pinned to townlight-core==1.3.0.dev4. It is not on PyPI; install it from the pinned git commit first.
 
     python -m venv .venv
     . .venv/Scripts/activate
+    python -m pip install "git+https://github.com/townlight/core.git@c1e2bbc9d27ca725f900e447ac6ac61ac5776135"
     python -m pip install -e ".[dev]"
     python -m uvicorn civichr.main:app --host 127.0.0.1 --port 8138
 

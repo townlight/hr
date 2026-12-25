@@ -39,4 +39,4 @@ flowchart LR
   F --> G
 ```
 
-Townlight HR depends on `civiccore==0.3.0`. It makes no default outbound calls.
+Townlight HR depends on `townlight-core==1.3.0.dev4`. It makes no default outbound calls.
