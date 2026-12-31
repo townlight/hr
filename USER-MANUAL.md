@@ -24,7 +24,7 @@ HR and counsel review remain mandatory for HIPAA, FMLA, ADA, union agreement, di
 
 Install with `python -m pip install -e ".[dev]"` and run with `python -m uvicorn civichr.main:app --host 127.0.0.1 --port 8138`.
 
-Set `CIVICHR_WORKPAPER_DB_URL` to enable SQLAlchemy-backed job-description and onboarding-packet records. Leave it unset for deterministic stateless operation.
+Set `CIVICHR_WORKPAPER_DB_URL` to enable SQLAlchemy-backed job-description and onboarding-packet records. Leave it unset for deterministic stateless operation. When the database is configured, all four persisted workpaper routes require the staff key (`X-CivicHR-Staff-Key` matching `CIVICHR_STAFF_API_KEY`) with `X-CivicHR-Role: staff`; an unconfigured staff key returns `503`, and a missing/wrong role or key returns `403`.
 
 ```mermaid
 flowchart LR
@@ -39,4 +39,33 @@ flowchart LR
   F --> G
 ```
 
-Townlight HR depends on `townlight-core==1.3.0.dev4`. It makes no default outbound calls.
+Townlight HR depends on `townlight-core==1.3.0.dev6`. It makes no default outbound calls.
+
+## Agent-Ready Access (Unreleased `main`)
+
+### Non-Technical Overview
+
+Unreleased `main` adds a published discovery surface for automated assistants and search crawlers: `/robots.txt`, `/llms.txt`, and `/api/v1/public/openapi.json`. Public agent access is on by default and can be turned off by an operator; AI training crawlers and delegated operator agents are off by default. Operator controls are currently API-only on unreleased `main`; a dedicated Agent Access panel is pending.
+
+### Technical
+
+- Policy environment variables: `CIVICHR_PUBLIC_AGENTS_ENABLED` (default `true`), `CIVICHR_AI_TRAINING_ALLOWED` (default `false`), `CIVICHR_DELEGATED_AGENTS_ENABLED` (default `false`), `CIVICHR_AGENT_RATE_LIMIT_PER_MINUTE` (default `60`), and `CIVICHR_AGENT_ACCESS_PATH`.
+- Operator controls: `/api/v1/agent/policy`, `/api/v1/agent/tokens`, `/api/v1/agent/audit` require the `X-CivicHR-Staff-Key` staff key (`CIVICHR_STAFF_API_KEY`) with `X-CivicHR-Role: staff`.
+- Delegated agents: when enabled, scoped `tl_agent_...` Bearer tokens call `POST /api/v1/agent/mcp` (JSON-RPC 2.0) with the `hr_health` tool.
+- Human-only gates: agent Bearer tokens are blocked on the persisted workpaper routes, operator controls, and API docs.
+- Full reference: [docs/AGENT-API.md](docs/AGENT-API.md) and [docs/llms.txt](docs/llms.txt).
+
+### Architecture
+
+```mermaid
+flowchart LR
+  Client["Human visitor or agent client"] --> Discovery["Discovery: /robots.txt, /llms.txt, /api/v1/public/openapi.json"]
+  Client --> Public["Public routes: /, /civichr, public HR helper POST routes"]
+  Client --> AgentAPI["Operator controls + MCP: /api/v1/agent/*"]
+  Discovery --> Policy["AgentAccessStore sidecar policy + rate limit"]
+  Public --> Policy
+  AgentAPI --> StaffKey["Staff key: CIVICHR_STAFF_API_KEY"]
+  Public --> HR["Townlight HR API"]
+  HR --> Core["Townlight Core 1.3.0.dev6"]
+  HR --> DB["Optional workpaper DB"]
+```

@@ -14,7 +14,9 @@ python -m ruff check .
 bash scripts/verify-release.sh
 ```
 
-Townlight HR may depend on `townlight-core==1.3.0.dev4`. Townlight Core must never import Townlight HR. Do not import from Townlight Core placeholder packages.
+Townlight HR may depend on `townlight-core==1.3.0.dev6`. Townlight Core must never import Townlight HR. Do not import from Townlight Core placeholder packages.
+
+Agent-Ready wiring lives in `civichr/agent_ready.py` (mounted at the end of `civichr/main.py`). Keep `install-manifest.json`, `docs/AGENT-API.md`, and the generated `docs/llms.txt` in sync with the runtime routes, policy environment variables (`CIVICHR_*`), and staff-key gates. Persisted job-description and onboarding-packet workpaper routes use the conditional staff-key dependency (`CIVICHR_STAFF_API_KEY`, `X-CivicHR-Staff-Key`, `X-CivicHR-Role: staff`) when `CIVICHR_WORKPAPER_DB_URL` is configured; without the database variable the POST routes remain stateless and public and the GET routes return `503`. Agent Bearer tokens must stay blocked on the persisted workpaper routes, operator controls, and API docs.
 
 ## CHECK TESTS TWICE RULE (Scott, Dec 10 2026) - every project, every agent, every time
 

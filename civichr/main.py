@@ -3,11 +3,13 @@
 import os
 
 from townlight_core import __version__ as CIVICCORE_VERSION
-from fastapi import FastAPI, HTTPException, Response
+from townlight_core.auth import AuthenticatedPrincipal, staff_key_gate
+from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from civichr import __version__
+from civichr.agent_ready import mount_hr_agent_ready
 from civichr.classification_lookup import lookup_classification
 from civichr.handbook_summary import draft_handbook_summary
 from civichr.intake_templates import draft_intake_template
@@ -24,6 +26,16 @@ app = FastAPI(title='Townlight HR', version=__version__, description='Personnel-
 
 _workpaper_repository: HRWorkpaperRepository | None = None
 _workpaper_db_url: str | None = None
+_require_staff_key = staff_key_gate("CIVICHR_STAFF_API_KEY", "X-CivicHR-Staff-Key")
+
+
+def _require_workpaper_staff(
+    role: str | None = Header(default=None, alias="X-CivicHR-Role"),
+    staff_key: str | None = Header(default=None, alias="X-CivicHR-Staff-Key"),
+) -> AuthenticatedPrincipal | None:
+    if _workpaper_database_url() is None:
+        return None
+    return _require_staff_key(role=role, staff_key=staff_key)
 
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon() -> Response:
@@ -76,7 +88,10 @@ def policy_lookup(request: PolicyLookupRequest) -> dict[str, object]:
     draft=draft_policy_lookup(request.question, request.policy_titles)
     return {**draft.__dict__, "sensitive_review": {**draft.sensitive_review.__dict__, "findings": [f.__dict__ for f in draft.sensitive_review.findings]}}
 @app.post("/api/v1/civichr/job-description")
-def job_description(request: JobDescriptionRequest) -> dict[str, object]:
+def job_description(
+    request: JobDescriptionRequest,
+    _staff: AuthenticatedPrincipal | None = Depends(_require_workpaper_staff),
+) -> dict[str, object]:
     if _workpaper_database_url() is not None:
         stored = _get_workpaper_repository().create_job_description(
             title=request.title,
@@ -89,7 +104,10 @@ def job_description(request: JobDescriptionRequest) -> dict[str, object]:
     return payload
 
 @app.get("/api/v1/civichr/job-description/{draft_id}")
-def get_job_description(draft_id: str) -> dict[str, object]:
+def get_job_description(
+    draft_id: str,
+    _staff: AuthenticatedPrincipal | None = Depends(_require_workpaper_staff),
+) -> dict[str, object]:
     if _workpaper_database_url() is None:
         raise HTTPException(status_code=503, detail={"message":"Townlight HR workpaper persistence is not configured.","fix":"Set CIVICHR_WORKPAPER_DB_URL to retrieve persisted job-description drafts."})
     stored = _get_workpaper_repository().get_job_description(draft_id)
@@ -97,7 +115,10 @@ def get_job_description(draft_id: str) -> dict[str, object]:
         raise HTTPException(status_code=404, detail={"message":"Job-description draft record not found.","fix":"Use a draft_id returned by POST /api/v1/civichr/job-description."})
     return _stored_job_response(stored)
 @app.post("/api/v1/civichr/onboarding-packet")
-def onboarding_packet(request: OnboardingRequest) -> dict[str, object]:
+def onboarding_packet(
+    request: OnboardingRequest,
+    _staff: AuthenticatedPrincipal | None = Depends(_require_workpaper_staff),
+) -> dict[str, object]:
     if _workpaper_database_url() is not None:
         stored = _get_workpaper_repository().create_onboarding_packet(
             role_title=request.role_title,
@@ -110,7 +131,10 @@ def onboarding_packet(request: OnboardingRequest) -> dict[str, object]:
     return payload
 
 @app.get("/api/v1/civichr/onboarding-packet/{packet_id}")
-def get_onboarding_packet(packet_id: str) -> dict[str, object]:
+def get_onboarding_packet(
+    packet_id: str,
+    _staff: AuthenticatedPrincipal | None = Depends(_require_workpaper_staff),
+) -> dict[str, object]:
     if _workpaper_database_url() is None:
         raise HTTPException(status_code=503, detail={"message":"Townlight HR workpaper persistence is not configured.","fix":"Set CIVICHR_WORKPAPER_DB_URL to retrieve persisted onboarding packets."})
     stored = _get_workpaper_repository().get_onboarding_packet(packet_id)
@@ -181,3 +205,6 @@ def _stored_onboarding_response(stored: StoredOnboardingPacket) -> dict[str, obj
         "approvals": list(stored.approvals),
         "created_at": stored.created_at.isoformat(),
     }
+
+
+mount_hr_agent_ready(app)
