@@ -1066,3 +1066,99 @@ def test_broken_utf8_text_returns_422_on_post_routes() -> None:
             headers={"Content-Type": "application/json"},
         )
         assert response.status_code == 422, (path, response.text)
+
+
+def test_malformed_json_and_non_finite_numbers_return_422() -> None:
+    client = _client("198.51.100.95")
+    path = "/api/v1/civichr/policy-lookup"
+    bodies = (
+        b'{"\\ud800": 1}',
+        b'{"question": NaN}',
+        b'{"question": Infinity}',
+        b'{"question": -Infinity}',
+        b"\xff\xfe",
+    )
+    for body in bodies:
+        response = client.post(
+            path,
+            content=body,
+            headers={"Content-Type": "application/json"},
+        )
+        assert response.status_code == 422, (body, response.text)
+
+
+def test_invalid_utf8_bytes_with_text_plain_return_422() -> None:
+    client = _client("198.51.100.96")
+    response = client.post(
+        "/api/v1/civichr/policy-lookup",
+        content=b"\xff\xfe",
+        headers={"Content-Type": "text/plain"},
+    )
+    assert response.status_code == 422, response.text
+
+
+def test_nul_character_returns_422_on_post_routes_and_path_ids() -> None:
+    client = _client("198.51.100.97")
+    payloads = {
+        "/api/v1/civichr/policy-lookup": {
+            "question": "vacation\x00accrual",
+            "policy_titles": ["Policy 4"],
+        },
+        "/api/v1/civichr/source-review": {
+            "source_titles": ["Policy\x00 4"],
+            "approved_by_hr": True,
+        },
+        "/api/v1/civichr/job-description": {
+            "title": "Planner\x00 I",
+            "department": "Planning",
+            "duties": ["Review permits"],
+        },
+        "/api/v1/civichr/onboarding-packet": {
+            "role_title": "Clerk",
+            "department": "Admin\x00",
+            "required_forms": ["I-9"],
+        },
+    }
+    for path, payload in payloads.items():
+        response = client.post(path, json=payload)
+        assert response.status_code == 422, (path, response.text)
+
+    for path in (
+        "/api/v1/civichr/job-description/%00",
+        "/api/v1/civichr/onboarding-packet/%00",
+    ):
+        response = client.get(path)
+        assert response.status_code == 422, (path, response.text)
+
+
+def test_field_length_limits_return_422() -> None:
+    client = _client("198.51.100.98")
+    too_long_title = client.post(
+        "/api/v1/civichr/job-description",
+        json={"title": "T" * 256, "department": "Planning", "duties": ["Review permits"]},
+    )
+    assert too_long_title.status_code == 422, too_long_title.text
+
+    too_long_department = client.post(
+        "/api/v1/civichr/job-description",
+        json={"title": "Planner I", "department": "D" * 256, "duties": ["Review permits"]},
+    )
+    assert too_long_department.status_code == 422, too_long_department.text
+
+    too_long_role = client.post(
+        "/api/v1/civichr/onboarding-packet",
+        json={"role_title": "R" * 256, "department": "Admin", "required_forms": ["I-9"]},
+    )
+    assert too_long_role.status_code == 422, too_long_role.text
+
+    too_long_onboarding_department = client.post(
+        "/api/v1/civichr/onboarding-packet",
+        json={"role_title": "Clerk", "department": "D" * 256, "required_forms": ["I-9"]},
+    )
+    assert too_long_onboarding_department.status_code == 422, too_long_onboarding_department.text
+
+    at_limit = client.post(
+        "/api/v1/civichr/job-description",
+        json={"title": "T" * 255, "department": "D" * 255, "duties": ["Review permits"]},
+    )
+    assert at_limit.status_code == 200, at_limit.text

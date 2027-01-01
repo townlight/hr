@@ -1,5 +1,7 @@
 """FastAPI runtime foundation for Townlight HR."""
 
+import logging
+import math
 import os
 from typing import Annotated, Any
 
@@ -10,7 +12,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
-from pydantic import AfterValidator, BaseModel
+from pydantic import AfterValidator, BaseModel, Field
 
 from civichr import __version__
 from civichr.agent_ready import mount_hr_agent_ready
@@ -28,6 +30,7 @@ from civichr.training_requirements import build_training_checklist
 
 app = FastAPI(title='Townlight HR', version=__version__, description='Personnel-policy lookup, job-description drafts, onboarding packet checklists, and HR knowledge support for Townlight.')
 
+_logger = logging.getLogger(__name__)
 _workpaper_repository: HRWorkpaperRepository | None = None
 _workpaper_db_url: str | None = None
 _require_staff_key = staff_key_gate("CIVICHR_STAFF_API_KEY", "X-CivicHR-Staff-Key")
@@ -52,10 +55,15 @@ def _sanitize_for_json(value: Any) -> Any:
         return value.encode("utf-8", errors="replace").decode("utf-8")
     if isinstance(value, bytes):
         return value.decode("utf-8", errors="replace")
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
     if isinstance(value, list):
         return [_sanitize_for_json(item) for item in value]
     if isinstance(value, dict):
-        return {key: _sanitize_for_json(item) for key, item in value.items()}
+        return {
+            _sanitize_for_json(key) if isinstance(key, (str, bytes)) else key: _sanitize_for_json(item)
+            for key, item in value.items()
+        }
     return value
 
 
@@ -69,7 +77,27 @@ async def _validation_error_handler(
     )
 
 
+@app.exception_handler(UnicodeDecodeError)
+async def _unicode_decode_error_handler(
+    request: Request, exc: UnicodeDecodeError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": [
+                {
+                    "type": "string_encoding",
+                    "loc": ["body"],
+                    "msg": "Request body must be valid UTF-8.",
+                }
+            ]
+        },
+    )
+
+
 def _require_utf8(value: str) -> str:
+    if "\x00" in value:
+        raise ValueError("Text must not contain NUL characters.")
     try:
         value.encode("utf-8")
     except UnicodeEncodeError as exc:
@@ -78,18 +106,20 @@ def _require_utf8(value: str) -> str:
 
 
 Utf8Text = Annotated[str, AfterValidator(_require_utf8)]
+ShortText = Annotated[Utf8Text, Field(max_length=255)]
+RecordId = Annotated[str, AfterValidator(_require_utf8)]
 
 
 class PolicyLookupRequest(BaseModel):
     question: Utf8Text
     policy_titles: list[Utf8Text]
 class JobDescriptionRequest(BaseModel):
-    title: Utf8Text
-    department: Utf8Text
+    title: ShortText
+    department: ShortText
     duties: list[Utf8Text]
 class OnboardingRequest(BaseModel):
-    role_title: Utf8Text
-    department: Utf8Text
+    role_title: ShortText
+    department: ShortText
     required_forms: list[Utf8Text]
 class SourceReviewRequest(BaseModel):
     source_titles: list[Utf8Text]
@@ -137,6 +167,7 @@ def job_description(
                 duties=request.duties,
             )
         except (SQLAlchemyError, OSError) as exc:
+            _logger.exception("HR workpaper persistence operation failed")
             raise _workpaper_unavailable_503() from exc
         return _stored_job_response(stored)
     payload = draft_job_description(request.title, request.department, request.duties).__dict__
@@ -145,7 +176,7 @@ def job_description(
 
 @app.get("/api/v1/civichr/job-description/{draft_id}")
 def get_job_description(
-    draft_id: str,
+    draft_id: RecordId,
     _staff: AuthenticatedPrincipal | None = Depends(_require_workpaper_staff),
 ) -> dict[str, object]:
     if _workpaper_database_url() is None:
@@ -153,6 +184,7 @@ def get_job_description(
     try:
         stored = _get_workpaper_repository().get_job_description(draft_id)
     except (SQLAlchemyError, OSError) as exc:
+        _logger.exception("HR workpaper persistence operation failed")
         raise _workpaper_unavailable_503() from exc
     if stored is None:
         raise HTTPException(status_code=404, detail={"message":"Job-description draft record not found.","fix":"Use a draft_id returned by POST /api/v1/civichr/job-description."})
@@ -170,6 +202,7 @@ def onboarding_packet(
                 required_forms=request.required_forms,
             )
         except (SQLAlchemyError, OSError) as exc:
+            _logger.exception("HR workpaper persistence operation failed")
             raise _workpaper_unavailable_503() from exc
         return _stored_onboarding_response(stored)
     payload = build_onboarding_packet(request.role_title, request.department, request.required_forms).__dict__
@@ -178,7 +211,7 @@ def onboarding_packet(
 
 @app.get("/api/v1/civichr/onboarding-packet/{packet_id}")
 def get_onboarding_packet(
-    packet_id: str,
+    packet_id: RecordId,
     _staff: AuthenticatedPrincipal | None = Depends(_require_workpaper_staff),
 ) -> dict[str, object]:
     if _workpaper_database_url() is None:
@@ -186,6 +219,7 @@ def get_onboarding_packet(
     try:
         stored = _get_workpaper_repository().get_onboarding_packet(packet_id)
     except (SQLAlchemyError, OSError) as exc:
+        _logger.exception("HR workpaper persistence operation failed")
         raise _workpaper_unavailable_503() from exc
     if stored is None:
         raise HTTPException(status_code=404, detail={"message":"Onboarding packet record not found.","fix":"Use a packet_id returned by POST /api/v1/civichr/onboarding-packet."})
@@ -236,6 +270,7 @@ def _get_workpaper_repository() -> HRWorkpaperRepository:
         try:
             repository = HRWorkpaperRepository(db_url=db_url)
         except (SQLAlchemyError, ImportError, ValueError, OSError) as exc:
+            _logger.exception("HR workpaper repository initialization failed")
             raise _workpaper_unavailable_503() from exc
         _workpaper_repository = repository
         _workpaper_db_url = db_url

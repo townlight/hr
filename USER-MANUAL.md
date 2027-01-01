@@ -24,7 +24,7 @@ HR and counsel review remain mandatory for HIPAA, FMLA, ADA, union agreement, di
 
 Install with `python -m pip install "git+https://github.com/townlight/core.git@90b54c3c56205173c70246b195e1f9bd1f5bd2a1"` then `python -m pip install -e ".[dev]"` and run with `python -m uvicorn civichr.main:app --host 127.0.0.1 --port 8138`. Townlight Core is not on PyPI, so install it from the pinned git commit first.
 
-Set `CIVICHR_WORKPAPER_DB_URL` to enable SQLAlchemy-backed job-description and onboarding-packet records. Leave it unset for deterministic stateless operation. On unreleased `main`, when the database is configured, all four persisted workpaper routes require the staff key (`X-CivicHR-Staff-Key` matching `CIVICHR_STAFF_API_KEY`) with `X-CivicHR-Role: staff`; an unconfigured staff key returns `503`, and a missing/wrong role or key returns `403`. Released `0.1.1` does not protect these writes with a staff key.
+Set `CIVICHR_WORKPAPER_DB_URL` to enable SQLAlchemy-backed job-description and onboarding-packet records. Leave it unset for deterministic stateless operation. On unreleased `main`, when the database is configured, all four persisted workpaper routes require the staff key (`X-CivicHR-Staff-Key` matching `CIVICHR_STAFF_API_KEY`) with `X-CivicHR-Role: staff`; an unconfigured staff key returns `503`, and a missing/wrong role or key returns `403`. Released `0.1.1` has no persisted workpaper records.
 
 ```mermaid
 flowchart LR

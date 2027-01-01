@@ -357,10 +357,7 @@ def mount_hr_agent_ready(app: FastAPI) -> AgentAccessStore:
         },
         enforce_public_policy=False,
         public_rate_limit=False,
-        openapi_denied_prefixes=(
-            "/api/v1/civichr/job-description",
-            "/api/v1/civichr/onboarding-packet",
-        ),
+        openapi_denied_prefixes=_DENIED_PREFIXES,
         docs_url="https://github.com/townlight/hr/blob/main/USER-MANUAL.md",
         repository_url="https://github.com/townlight/hr",
     )

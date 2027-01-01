@@ -2,7 +2,7 @@
 set -euo pipefail
 required=(README.md README.txt USER-MANUAL.md USER-MANUAL.txt CHANGELOG.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md SUPPORT.md LICENSE LICENSE-CODE LICENSE-DOCS AGENTS.md docs/index.html docs/IMPLEMENTATION_PLAN.md docs/MILESTONES.md docs/RECONCILIATION.md docs/github-discussions-seed.md install-manifest.json docs/AGENT-API.md docs/llms.txt)
 for path in "${required[@]}"; do if [[ ! -s "$path" ]]; then echo "VERIFY-DOCS: FAILED missing or empty $path"; exit 1; fi; done
-current_files=(README.md README.txt USER-MANUAL.md USER-MANUAL.txt CHANGELOG.md docs/index.html AGENTS.md MILESTONE_0_7_DONE.md)
+current_files=(README.md README.txt USER-MANUAL.md USER-MANUAL.txt CHANGELOG.md docs/index.html AGENTS.md MILESTONE_0_7_DONE.md docs/RECONCILIATION.md)
 stale_patterns=(CivicData civicdata CivicComms civiccomms Civic311 civic311 "live CKAN" "data warehouse" "0.1.1.dev0" "~=0.2" "MIT License" "MIT license" "1.3.0.dev4" "Shipping v0.1.1")
 for file in "${current_files[@]}"; do for pattern in "${stale_patterns[@]}"; do if grep -Fq "$pattern" "$file"; then echo "VERIFY-DOCS: FAILED stale marker '$pattern' found in $file"; exit 1; fi; done; done
 if ! grep -Fq "townlight-core==1.3.0.dev6" README.md; then echo "VERIFY-DOCS: FAILED README.md must mention townlight-core==1.3.0.dev6"; exit 1; fi

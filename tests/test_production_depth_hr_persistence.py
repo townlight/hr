@@ -2,8 +2,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+import sqlalchemy as sa
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import SQLAlchemyError
 
+import civichr.main as hr_main
 from civichr.main import app, _dispose_workpaper_repository
 from civichr.persistence import HRWorkpaperRepository
 
@@ -161,3 +165,142 @@ def test_bad_workpaper_db_url_returns_actionable_503(monkeypatch) -> None:
         detail = response.json()["detail"]
         assert detail["message"] == "Townlight HR workpaper persistence is unavailable."
         assert "CIVICHR_WORKPAPER_DB_URL" in detail["fix"]
+
+
+def test_repository_rejects_empty_db_url() -> None:
+    for empty in ("", "   "):
+        with pytest.raises(ValueError, match="must not be empty"):
+            HRWorkpaperRepository(db_url=empty)
+
+
+def test_dropped_table_returns_actionable_503(monkeypatch, tmp_path: Path) -> None:
+    db_path = tmp_path / "civichr-dropped.db"
+    db_url = f"sqlite+pysqlite:///{db_path.as_posix()}"
+    monkeypatch.setenv("CIVICHR_WORKPAPER_DB_URL", db_url)
+    monkeypatch.setenv("CIVICHR_STAFF_API_KEY", "staff-token")
+    _dispose_workpaper_repository()
+
+    try:
+        created_job = client.post(
+            "/api/v1/civichr/job-description",
+            headers=_staff_headers(),
+            json={"title": "Planner I", "department": "Planning", "duties": ["Review permits"]},
+        )
+        assert created_job.status_code == 200, created_job.text
+        created_packet = client.post(
+            "/api/v1/civichr/onboarding-packet",
+            headers=_staff_headers(),
+            json={"role_title": "Clerk", "department": "Admin", "required_forms": ["I-9"]},
+        )
+        assert created_packet.status_code == 200, created_packet.text
+
+        engine = sa.create_engine(db_url)
+        try:
+            with engine.begin() as connection:
+                connection.execute(sa.text("DROP TABLE job_description_records"))
+                connection.execute(sa.text("DROP TABLE onboarding_packet_records"))
+        finally:
+            engine.dispose()
+
+        responses = (
+            client.post(
+                "/api/v1/civichr/job-description",
+                headers=_staff_headers(),
+                json={"title": "Planner I", "department": "Planning", "duties": ["Review permits"]},
+            ),
+            client.get("/api/v1/civichr/job-description/example", headers=_staff_headers()),
+            client.post(
+                "/api/v1/civichr/onboarding-packet",
+                headers=_staff_headers(),
+                json={"role_title": "Clerk", "department": "Admin", "required_forms": ["I-9"]},
+            ),
+            client.get("/api/v1/civichr/onboarding-packet/example", headers=_staff_headers()),
+        )
+        for response in responses:
+            assert response.status_code == 503, response.text
+            detail = response.json()["detail"]
+            assert detail["message"] == "Townlight HR workpaper persistence is unavailable."
+            assert "CIVICHR_WORKPAPER_DB_URL" in detail["fix"]
+    finally:
+        _dispose_workpaper_repository()
+        monkeypatch.delenv("CIVICHR_WORKPAPER_DB_URL")
+        monkeypatch.delenv("CIVICHR_STAFF_API_KEY")
+        if db_path.exists():
+            db_path.unlink()
+
+
+class _FailingRepository:
+    def __init__(self, exc: Exception) -> None:
+        self._exc = exc
+
+    def create_job_description(self, **kwargs):
+        raise self._exc
+
+    def get_job_description(self, draft_id: str):
+        raise self._exc
+
+    def create_onboarding_packet(self, **kwargs):
+        raise self._exc
+
+    def get_onboarding_packet(self, packet_id: str):
+        raise self._exc
+
+
+@pytest.mark.parametrize("exc", [SQLAlchemyError("boom"), OSError("boom")])
+def test_all_persisted_routes_return_503_when_repository_raises(monkeypatch, exc: Exception) -> None:
+    monkeypatch.setenv("CIVICHR_WORKPAPER_DB_URL", "sqlite+pysqlite:///:memory:")
+    monkeypatch.setenv("CIVICHR_STAFF_API_KEY", "staff-token")
+    _dispose_workpaper_repository()
+    monkeypatch.setattr(hr_main, "_get_workpaper_repository", lambda: _FailingRepository(exc))
+
+    try:
+        responses = (
+            client.post(
+                "/api/v1/civichr/job-description",
+                headers=_staff_headers(),
+                json={"title": "Planner I", "department": "Planning", "duties": ["Review permits"]},
+            ),
+            client.get("/api/v1/civichr/job-description/example", headers=_staff_headers()),
+            client.post(
+                "/api/v1/civichr/onboarding-packet",
+                headers=_staff_headers(),
+                json={"role_title": "Clerk", "department": "Admin", "required_forms": ["I-9"]},
+            ),
+            client.get("/api/v1/civichr/onboarding-packet/example", headers=_staff_headers()),
+        )
+    finally:
+        _dispose_workpaper_repository()
+        monkeypatch.delenv("CIVICHR_WORKPAPER_DB_URL")
+        monkeypatch.delenv("CIVICHR_STAFF_API_KEY")
+
+    for response in responses:
+        assert response.status_code == 503, response.text
+        detail = response.json()["detail"]
+        assert detail["message"] == "Townlight HR workpaper persistence is unavailable."
+        assert "CIVICHR_WORKPAPER_DB_URL" in detail["fix"]
+
+
+def test_repository_constructor_import_error_returns_503(monkeypatch) -> None:
+    monkeypatch.setenv("CIVICHR_WORKPAPER_DB_URL", "sqlite+pysqlite:///:memory:")
+    monkeypatch.setenv("CIVICHR_STAFF_API_KEY", "staff-token")
+    _dispose_workpaper_repository()
+
+    def _raise_import_error(*args, **kwargs):
+        raise ImportError("database driver is unavailable")
+
+    monkeypatch.setattr(hr_main, "HRWorkpaperRepository", _raise_import_error)
+    try:
+        response = client.post(
+            "/api/v1/civichr/job-description",
+            headers=_staff_headers(),
+            json={"title": "Planner I", "department": "Planning", "duties": ["Review permits"]},
+        )
+    finally:
+        _dispose_workpaper_repository()
+        monkeypatch.delenv("CIVICHR_WORKPAPER_DB_URL")
+        monkeypatch.delenv("CIVICHR_STAFF_API_KEY")
+
+    assert response.status_code == 503, response.text
+    detail = response.json()["detail"]
+    assert detail["message"] == "Townlight HR workpaper persistence is unavailable."
+    assert "CIVICHR_WORKPAPER_DB_URL" in detail["fix"]

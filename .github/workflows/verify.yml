@@ -5,7 +5,8 @@ on:
   pull_request:
 
 jobs:
-  # Docs-only changes start no CI run (docs get push, merge and publish only).
+  # Docs-only changes skip the full verify job, but the lightweight docs-gate job
+  # still runs scripts/verify-docs.sh on every change.
   changes:
     name: Detect code changes
     runs-on: ubuntu-latest
@@ -42,6 +43,17 @@ jobs:
           fi
           echo "Changed files:"; printf '%s\n' "$files" | head -50
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+  docs-gate:
+    name: Docs gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Verify docs
+        run: bash scripts/verify-docs.sh
 
   verify:
     needs: changes
