@@ -4,6 +4,22 @@ All notable changes to CivicHR are documented here. This project follows Keep a 
 
 License note: versions already released keep the license they shipped with (AGPL-3.0-only); new versions are Apache-2.0 for code and CC BY 4.0 for documents.
 
+## [Unreleased]
+
+### Added
+
+- ForkCommons Agent-Ready Standard v1.0 surface on unreleased `main`: discovery endpoints (`/robots.txt`, `/llms.txt`, `/api/v1/public/openapi.json`), operator policy and rate-limit controls (`/api/v1/agent/policy`, `/api/v1/agent/tokens`, `/api/v1/agent/audit`), scoped delegated `tl_agent_...` Bearer tokens and the `POST /api/v1/agent/mcp` JSON-RPC endpoint with the `hr_health` tool, and an `install-manifest.json` (released `0.1.1` Level 0, unreleased `main` Level 3).
+- Staff-key protection (`CIVICHR_STAFF_API_KEY`, `X-CivicHR-Staff-Key`, `X-CivicHR-Role: staff`) for the persisted job-description and onboarding-packet workpaper routes when `CIVICHR_WORKPAPER_DB_URL` is configured; without the database variable the POST routes remain stateless and public and the GET routes return `503` persistence guidance.
+- Agent API guide (`docs/AGENT-API.md`) and generated `docs/llms.txt`.
+
+### Changed
+
+- Bumped the Townlight Core pin to `townlight-core==1.3.0.dev6` and raised the FastAPI lower bound to `fastapi>=0.135.0,<1.0.0`.
+- Hardened Agent-Ready middleware to strip odd `root_path` values literally and enforce the public OFF switch and rate limit on every public agent route, including newline-suffixed `root_path` values.
+- Treated an empty `CIVICHR_WORKPAPER_DB_URL` as unset, returned actionable `503` responses for unreachable persistence, and rejected invalid UTF-8 text with `422` on POST routes.
+- Documented the source install with the pinned Townlight Core git commit first, and clarified that persisted workpaper records and staff-key protection are on unreleased `main` only (released `0.1.1` has no persisted workpaper records).
+- Updated README, user manual, landing page, public UI, and CI for the Agent-Ready surface, pinned GitHub Actions, and the current Windows 1.13.0.3 suite boundary.
+
 ## [0.1.1] - 2026-04-28
 
 ### Added

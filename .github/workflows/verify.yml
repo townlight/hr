@@ -5,7 +5,8 @@ on:
   pull_request:
 
 jobs:
-  # Docs-only changes start no CI run (docs get push, merge and publish only).
+  # Docs-only changes skip the full verify job, but the lightweight docs-gate job
+  # still runs scripts/verify-docs.sh on every change.
   changes:
     name: Detect code changes
     runs-on: ubuntu-latest
@@ -43,18 +44,64 @@ jobs:
           echo "Changed files:"; printf '%s\n' "$files" | head -50
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
+  docs-gate:
+    name: Docs gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Verify docs
+        run: bash scripts/verify-docs.sh
+
   verify:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.11'
       - name: Install pinned core dependency
-        run: python -m pip install "git+https://github.com/townlight/core.git@c1e2bbc9d27ca725f900e447ac6ac61ac5776135"
+        run: python -m pip install "git+https://github.com/townlight/core.git@90b54c3c56205173c70246b195e1f9bd1f5bd2a1"
       - name: Install package
         run: python -m pip install -e ".[dev]"
       - name: Run release gate
         run: bash scripts/verify-release.sh
+
+  agent-manifest:
+    name: Agent-Ready manifest and discovery checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: forkcommons/.github
+          ref: d19712e080be0fdafe169c5abd9ee7ce59a8fe7a
+          path: .forkcommons-standard
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: townlight/core
+          ref: 90b54c3c56205173c70246b195e1f9bd1f5bd2a1
+          path: .ci-core
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - name: Install exact Core candidate
+        run: python -m pip install --disable-pip-version-check .ci-core
+      - name: Install package and test dependencies
+        run: python -m pip install --disable-pip-version-check -e ".[dev]"
+      - name: Validate install-manifest.json
+        run: |
+          python -m pip install --disable-pip-version-check jsonschema==4.23.0
+          python .forkcommons-standard/tools/forkcommons-agent-check/agent_check.py verify-manifest install-manifest.json
+          python -c "import json, jsonschema; s=json.load(open('.forkcommons-standard/schemas/install-manifest.v1.schema.json')); d=json.load(open('install-manifest.json')); jsonschema.Draft202012Validator(s).validate(d); print('Draft 2020-12 schema PASS')"
+      - name: Agent-Ready regression tests
+        env:
+          CIVICHR_TESTING: "1"
+        run: python -m pytest tests/test_agent_ready.py -q
