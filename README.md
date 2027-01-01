@@ -31,12 +31,12 @@ Townlight HR is the Townlight internal HR policy support module. Version 0.1.1 p
 
 ## Install and run locally
 
-Unreleased `main` is pinned to `townlight-core==1.3.0.dev6` (released `0.1.1` used `civiccore==0.3.0`). Townlight Core is not on PyPI; install it from the pinned git commit first.
+Unreleased `main` is pinned to `townlight-core==1.3.0.dev7` (released `0.1.1` used `civiccore==0.3.0`). Townlight Core is not on PyPI; install it from the pinned git commit first.
 
 ```bash
 python -m venv .venv
 . .venv/Scripts/activate
-python -m pip install "git+https://github.com/townlight/core.git@90b54c3c56205173c70246b195e1f9bd1f5bd2a1"
+python -m pip install "git+https://github.com/townlight/core.git@f55f4f5db382265e22aeda0d3dc0672a2af0e509"
 python -m pip install -e ".[dev]"
 python -m uvicorn civichr.main:app --host 127.0.0.1 --port 8138
 ```
