@@ -4,7 +4,7 @@
 
 ## Non-technical staff guide
 
-Townlight HR helps HR staff prepare policy lookup outlines, handbook summaries, job-description drafts, onboarding packets, training checklists, intake templates, and optionally retrieve saved job/onboarding workpapers. It is not an HRIS and does not make HR decisions.
+Townlight HR helps HR staff prepare policy lookup outlines, handbook summaries, job-description drafts, onboarding packets, training checklists, intake templates, and, on unreleased `main`, optionally retrieve saved job/onboarding workpapers. It is not an HRIS and does not make HR decisions.
 
 ### What staff can do today
 

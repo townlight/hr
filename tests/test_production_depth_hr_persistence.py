@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -246,7 +247,99 @@ class _FailingRepository:
         raise self._exc
 
 
-@pytest.mark.parametrize("exc", [SQLAlchemyError("boom"), OSError("boom")])
+def test_repository_engine_hides_parameters(tmp_path: Path) -> None:
+    db_path = tmp_path / "civichr-hide.db"
+    repository = HRWorkpaperRepository(db_url=f"sqlite+pysqlite:///{db_path.as_posix()}")
+    try:
+        assert repository.engine.hide_parameters is True
+    finally:
+        repository.engine.dispose()
+        if db_path.exists():
+            db_path.unlink()
+
+
+def test_dropped_table_503_does_not_log_bound_parameters(
+    monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    db_path = tmp_path / "civichr-log.db"
+    db_url = f"sqlite+pysqlite:///{db_path.as_posix()}"
+    monkeypatch.setenv("CIVICHR_WORKPAPER_DB_URL", db_url)
+    monkeypatch.setenv("CIVICHR_STAFF_API_KEY", "staff-token")
+    _dispose_workpaper_repository()
+
+    try:
+        created = client.post(
+            "/api/v1/civichr/job-description",
+            headers=_staff_headers(),
+            json={"title": "Planner I", "department": "Planning", "duties": ["Review permits"]},
+        )
+        assert created.status_code == 200, created.text
+        engine = sa.create_engine(db_url)
+        try:
+            with engine.begin() as connection:
+                connection.execute(sa.text("DROP TABLE job_description_records"))
+        finally:
+            engine.dispose()
+
+        with caplog.at_level(logging.ERROR):
+            response = client.post(
+                "/api/v1/civichr/job-description",
+                headers=_staff_headers(),
+                json={
+                    "title": "SECRET_TITLE_ABC",
+                    "department": "SECRET_DEPT_DEF",
+                    "duties": ["SECRET_DUTY_GHI"],
+                },
+            )
+        assert response.status_code == 503, response.text
+        messages = [record.getMessage() for record in caplog.records]
+        assert any("HR workpaper persistence operation failed" in message for message in messages)
+        assert "SECRET_TITLE_ABC" not in caplog.text
+        assert "SECRET_DEPT_DEF" not in caplog.text
+        assert "SECRET_DUTY_GHI" not in caplog.text
+    finally:
+        _dispose_workpaper_repository()
+        monkeypatch.delenv("CIVICHR_WORKPAPER_DB_URL")
+        monkeypatch.delenv("CIVICHR_STAFF_API_KEY")
+        if db_path.exists():
+            db_path.unlink()
+
+
+def test_bad_workpaper_db_url_port_returns_actionable_503(monkeypatch) -> None:
+    monkeypatch.setenv("CIVICHR_WORKPAPER_DB_URL", "postgresql://u:p@localhost:abc/db")
+    monkeypatch.setenv("CIVICHR_STAFF_API_KEY", "staff-token")
+    _dispose_workpaper_repository()
+
+    try:
+        post_response = client.post(
+            "/api/v1/civichr/job-description",
+            headers=_staff_headers(),
+            json={"title": "Planner I", "department": "Planning", "duties": ["Review permits"]},
+        )
+        get_response = client.get(
+            "/api/v1/civichr/job-description/example",
+            headers=_staff_headers(),
+        )
+    finally:
+        _dispose_workpaper_repository()
+        monkeypatch.delenv("CIVICHR_WORKPAPER_DB_URL")
+        monkeypatch.delenv("CIVICHR_STAFF_API_KEY")
+
+    for response in (post_response, get_response):
+        assert response.status_code == 503, response.text
+        detail = response.json()["detail"]
+        assert detail["message"] == "Townlight HR workpaper persistence is unavailable."
+        assert "CIVICHR_WORKPAPER_DB_URL" in detail["fix"]
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        SQLAlchemyError("boom"),
+        OSError("boom"),
+        UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+    ],
+)
 def test_all_persisted_routes_return_503_when_repository_raises(monkeypatch, exc: Exception) -> None:
     monkeypatch.setenv("CIVICHR_WORKPAPER_DB_URL", "sqlite+pysqlite:///:memory:")
     monkeypatch.setenv("CIVICHR_STAFF_API_KEY", "staff-token")

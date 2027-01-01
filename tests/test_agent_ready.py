@@ -748,6 +748,19 @@ def test_env_policy_typo_fails_closed_and_sidecar_precedence(
         assert resolve_agent_access_path().name == "civichr.json"
 
 
+def test_mount_passes_denied_prefixes_to_core_mount(monkeypatch: pytest.MonkeyPatch) -> None:
+    import civichr.agent_ready as hr_agent_ready
+
+    captured: dict[str, Any] = {}
+
+    def _spy_mount(app: FastAPI, **kwargs: Any) -> None:
+        captured.update(kwargs)
+
+    monkeypatch.setattr(hr_agent_ready, "mount_agent_ready", _spy_mount)
+    hr_agent_ready.mount_hr_agent_ready(FastAPI())
+    assert captured["openapi_denied_prefixes"] == hr_agent_ready._DENIED_PREFIXES
+
+
 def test_mount_uses_civichr_env_prefix_for_default_policy(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
