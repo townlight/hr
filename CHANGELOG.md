@@ -11,6 +11,8 @@ License note: versions already released keep the license they shipped with (AGPL
 - ForkCommons Agent-Ready Standard v1.0 surface on unreleased `main`: discovery endpoints (`/robots.txt`, `/llms.txt`, `/api/v1/public/openapi.json`), operator policy and rate-limit controls (`/api/v1/agent/policy`, `/api/v1/agent/tokens`, `/api/v1/agent/audit`), scoped delegated `tl_agent_...` Bearer tokens and the `POST /api/v1/agent/mcp` JSON-RPC endpoint with the `hr_health` tool, and an `install-manifest.json` (released `0.1.1` Level 0, unreleased `main` Level 3).
 - Staff-key protection (`CIVICHR_STAFF_API_KEY`, `X-CivicHR-Staff-Key`, `X-CivicHR-Role: staff`) for the persisted job-description and onboarding-packet workpaper routes when `CIVICHR_WORKPAPER_DB_URL` is configured; without the database variable the POST routes remain stateless and public and the GET routes return `503` persistence guidance.
 - Agent API guide (`docs/AGENT-API.md`) and generated `docs/llms.txt`.
+- Optional SQLAlchemy-backed job-description and onboarding-packet workpaper records via `CIVICHR_WORKPAPER_DB_URL`.
+- Job-description and onboarding-packet retrieval endpoints for persisted records.
 
 ### Changed
 
@@ -23,12 +25,12 @@ License note: versions already released keep the license they shipped with (AGPL
 - Documented the source install with the pinned Townlight Core git commit first, and clarified that persisted workpaper records and staff-key protection are on unreleased `main` only (released `0.1.1` has no persisted workpaper records).
 - Updated README, user manual, landing page, public UI, and CI for the Agent-Ready surface, pinned GitHub Actions, and the current Windows 1.13.0.3 suite boundary.
 
+### Fixed
+
+- Logged only the exception type (not driver error text) when workpaper persistence or repository initialization fails, so damaged rows cannot leak HR text into logs.
+- Mapped damaged stored JSON (`ValueError`/`TypeError`) on GET workpaper routes to actionable `503` responses instead of plain `500`.
+
 ## [0.1.1] - 2026-04-28
-
-### Added
-
-- Optional SQLAlchemy-backed job-description and onboarding-packet workpaper records via `CIVICHR_WORKPAPER_DB_URL`.
-- Job-description and onboarding-packet retrieval endpoints for persisted records.
 
 ### Changed
 
