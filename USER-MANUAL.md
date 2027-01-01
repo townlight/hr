@@ -22,7 +22,7 @@ HR and counsel review remain mandatory for HIPAA, FMLA, ADA, union agreement, di
 
 ## IT and technical guide
 
-Install with `python -m pip install "git+https://github.com/townlight/core.git@90b54c3c56205173c70246b195e1f9bd1f5bd2a1"` then `python -m pip install -e ".[dev]"` and run with `python -m uvicorn civichr.main:app --host 127.0.0.1 --port 8138`. Townlight Core is not on PyPI, so install it from the pinned git commit first.
+Install with `python -m pip install "git+https://github.com/townlight/core.git@f55f4f5db382265e22aeda0d3dc0672a2af0e509"` then `python -m pip install -e ".[dev]"` and run with `python -m uvicorn civichr.main:app --host 127.0.0.1 --port 8138`. Townlight Core is not on PyPI, so install it from the pinned git commit first.
 
 Set `CIVICHR_WORKPAPER_DB_URL` to enable SQLAlchemy-backed job-description and onboarding-packet records. Leave it unset for deterministic stateless operation. On unreleased `main`, when the database is configured, all four persisted workpaper routes require the staff key (`X-CivicHR-Staff-Key` matching `CIVICHR_STAFF_API_KEY`) with `X-CivicHR-Role: staff`; an unconfigured staff key returns `503`, and a missing/wrong role or key returns `403`. Released `0.1.1` has no persisted workpaper records.
 
@@ -39,7 +39,7 @@ flowchart LR
   F --> G
 ```
 
-Townlight HR depends on `townlight-core==1.3.0.dev6`. It makes no default outbound calls.
+Townlight HR depends on `townlight-core==1.3.0.dev7`. It makes no default outbound calls.
 
 ## Agent-Ready Access (Unreleased `main`)
 
@@ -68,6 +68,6 @@ flowchart LR
   AgentAPI --> StaffKey["Staff key: CIVICHR_STAFF_API_KEY"]
   MCP --> Policy
   Public --> HR["Townlight HR API"]
-  HR --> Core["Townlight Core 1.3.0.dev6"]
+  HR --> Core["Townlight Core 1.3.0.dev7"]
   HR --> DB["Optional workpaper DB"]
 ```
