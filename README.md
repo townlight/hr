@@ -6,7 +6,7 @@
 
 Townlight HR is a parked prototype, not part of the released suite, for personnel-policy lookups and handbook summaries by city staff. [A Fork Commons project](https://forkcommons.org/townlight.html#parked-prototypes-not-in-the-windows-release).
 
-Townlight HR is the Townlight internal HR policy support module. Version 0.1.1 provides a local package, FastAPI runtime, deterministic helpers, optional database-backed HR workpapers, tests, release gates, public documentation, and browser-verified sample UI for HR policy support without becoming an HRIS.
+Townlight HR is the Townlight internal HR policy support module. Version 0.1.1 provides a local package, FastAPI runtime, deterministic helpers, tests, release gates, public documentation, and browser-verified sample UI for HR policy support without becoming an HRIS. Unreleased `main` adds optional database-backed HR workpapers and the Agent-Ready surface.
 
 ## Available in v0.1.1
 

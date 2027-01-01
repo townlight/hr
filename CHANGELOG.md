@@ -16,7 +16,10 @@ License note: versions already released keep the license they shipped with (AGPL
 
 - Bumped the Townlight Core pin to `townlight-core==1.3.0.dev6` and raised the FastAPI lower bound to `fastapi>=0.135.0,<1.0.0`.
 - Hardened Agent-Ready middleware to strip odd `root_path` values literally and enforce the public OFF switch and rate limit on every public agent route, including newline-suffixed `root_path` values.
-- Treated an empty `CIVICHR_WORKPAPER_DB_URL` as unset, returned actionable `503` responses for unreachable persistence, and rejected invalid UTF-8 text with `422` on POST routes.
+- Treated an empty `CIVICHR_WORKPAPER_DB_URL` as unset, returned actionable `503` responses for unreachable persistence (including malformed database URLs such as an invalid port), and rejected invalid UTF-8 text with `422` or `400` on POST routes.
+- Rejected NUL characters in POST text fields and path IDs with `422`, and limited `title`, `department`, and `role_title` to 255 characters (also when no database is configured).
+- Added `hide_parameters=True` to the workpaper SQLAlchemy engine so bound HR text is not written to database error logs; removed the app-wide `UnicodeDecodeError` exception handler and mapped database-layer decode errors to `503` on the four persisted workpaper routes.
+- Clarified README and landing-page wording that persisted workpapers are unreleased `main` only, added the staff-key requirement to the landing-page IT card, and noted that released `v0.1.1` used `civiccore==0.3.0` while unreleased `main` uses `townlight-core==1.3.0.dev6`.
 - Documented the source install with the pinned Townlight Core git commit first, and clarified that persisted workpaper records and staff-key protection are on unreleased `main` only (released `0.1.1` has no persisted workpaper records).
 - Updated README, user manual, landing page, public UI, and CI for the Agent-Ready surface, pinned GitHub Actions, and the current Windows 1.13.0.3 suite boundary.
 

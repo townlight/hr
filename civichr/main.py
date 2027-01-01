@@ -73,24 +73,12 @@ async def _validation_error_handler(
 ) -> JSONResponse:
     return JSONResponse(
         status_code=422,
-        content={"detail": _sanitize_for_json(jsonable_encoder(exc.errors()))},
-    )
-
-
-@app.exception_handler(UnicodeDecodeError)
-async def _unicode_decode_error_handler(
-    request: Request, exc: UnicodeDecodeError
-) -> JSONResponse:
-    return JSONResponse(
-        status_code=422,
         content={
-            "detail": [
-                {
-                    "type": "string_encoding",
-                    "loc": ["body"],
-                    "msg": "Request body must be valid UTF-8.",
-                }
-            ]
+            "detail": _sanitize_for_json(
+                jsonable_encoder(
+                    exc.errors(), custom_encoder={bytes: lambda b: b.decode("utf-8", "replace")}
+                )
+            )
         },
     )
 
@@ -166,7 +154,7 @@ def job_description(
                 department=request.department,
                 duties=request.duties,
             )
-        except (SQLAlchemyError, OSError) as exc:
+        except (SQLAlchemyError, OSError, UnicodeDecodeError) as exc:
             _logger.exception("HR workpaper persistence operation failed")
             raise _workpaper_unavailable_503() from exc
         return _stored_job_response(stored)
@@ -183,7 +171,7 @@ def get_job_description(
         raise HTTPException(status_code=503, detail={"message":"Townlight HR workpaper persistence is not configured.","fix":"Set CIVICHR_WORKPAPER_DB_URL to retrieve persisted job-description drafts."})
     try:
         stored = _get_workpaper_repository().get_job_description(draft_id)
-    except (SQLAlchemyError, OSError) as exc:
+    except (SQLAlchemyError, OSError, UnicodeDecodeError) as exc:
         _logger.exception("HR workpaper persistence operation failed")
         raise _workpaper_unavailable_503() from exc
     if stored is None:
@@ -201,7 +189,7 @@ def onboarding_packet(
                 department=request.department,
                 required_forms=request.required_forms,
             )
-        except (SQLAlchemyError, OSError) as exc:
+        except (SQLAlchemyError, OSError, UnicodeDecodeError) as exc:
             _logger.exception("HR workpaper persistence operation failed")
             raise _workpaper_unavailable_503() from exc
         return _stored_onboarding_response(stored)
@@ -218,7 +206,7 @@ def get_onboarding_packet(
         raise HTTPException(status_code=503, detail={"message":"Townlight HR workpaper persistence is not configured.","fix":"Set CIVICHR_WORKPAPER_DB_URL to retrieve persisted onboarding packets."})
     try:
         stored = _get_workpaper_repository().get_onboarding_packet(packet_id)
-    except (SQLAlchemyError, OSError) as exc:
+    except (SQLAlchemyError, OSError, UnicodeDecodeError) as exc:
         _logger.exception("HR workpaper persistence operation failed")
         raise _workpaper_unavailable_503() from exc
     if stored is None:
