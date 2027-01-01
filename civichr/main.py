@@ -155,7 +155,7 @@ def job_description(
                 duties=request.duties,
             )
         except (SQLAlchemyError, OSError, UnicodeDecodeError) as exc:
-            _logger.exception("HR workpaper persistence operation failed")
+            _logger.error("HR workpaper persistence operation failed (%s)", type(exc).__name__)
             raise _workpaper_unavailable_503() from exc
         return _stored_job_response(stored)
     payload = draft_job_description(request.title, request.department, request.duties).__dict__
@@ -171,8 +171,8 @@ def get_job_description(
         raise HTTPException(status_code=503, detail={"message":"Townlight HR workpaper persistence is not configured.","fix":"Set CIVICHR_WORKPAPER_DB_URL to retrieve persisted job-description drafts."})
     try:
         stored = _get_workpaper_repository().get_job_description(draft_id)
-    except (SQLAlchemyError, OSError, UnicodeDecodeError) as exc:
-        _logger.exception("HR workpaper persistence operation failed")
+    except (SQLAlchemyError, OSError, ValueError, TypeError) as exc:
+        _logger.error("HR workpaper persistence operation failed (%s)", type(exc).__name__)
         raise _workpaper_unavailable_503() from exc
     if stored is None:
         raise HTTPException(status_code=404, detail={"message":"Job-description draft record not found.","fix":"Use a draft_id returned by POST /api/v1/civichr/job-description."})
@@ -190,7 +190,7 @@ def onboarding_packet(
                 required_forms=request.required_forms,
             )
         except (SQLAlchemyError, OSError, UnicodeDecodeError) as exc:
-            _logger.exception("HR workpaper persistence operation failed")
+            _logger.error("HR workpaper persistence operation failed (%s)", type(exc).__name__)
             raise _workpaper_unavailable_503() from exc
         return _stored_onboarding_response(stored)
     payload = build_onboarding_packet(request.role_title, request.department, request.required_forms).__dict__
@@ -206,8 +206,8 @@ def get_onboarding_packet(
         raise HTTPException(status_code=503, detail={"message":"Townlight HR workpaper persistence is not configured.","fix":"Set CIVICHR_WORKPAPER_DB_URL to retrieve persisted onboarding packets."})
     try:
         stored = _get_workpaper_repository().get_onboarding_packet(packet_id)
-    except (SQLAlchemyError, OSError, UnicodeDecodeError) as exc:
-        _logger.exception("HR workpaper persistence operation failed")
+    except (SQLAlchemyError, OSError, ValueError, TypeError) as exc:
+        _logger.error("HR workpaper persistence operation failed (%s)", type(exc).__name__)
         raise _workpaper_unavailable_503() from exc
     if stored is None:
         raise HTTPException(status_code=404, detail={"message":"Onboarding packet record not found.","fix":"Use a packet_id returned by POST /api/v1/civichr/onboarding-packet."})
@@ -258,7 +258,7 @@ def _get_workpaper_repository() -> HRWorkpaperRepository:
         try:
             repository = HRWorkpaperRepository(db_url=db_url)
         except (SQLAlchemyError, ImportError, ValueError, OSError) as exc:
-            _logger.exception("HR workpaper repository initialization failed")
+            _logger.error("HR workpaper repository initialization failed (%s)", type(exc).__name__)
             raise _workpaper_unavailable_503() from exc
         _workpaper_repository = repository
         _workpaper_db_url = db_url

@@ -268,35 +268,64 @@ def test_dropped_table_503_does_not_log_bound_parameters(
     _dispose_workpaper_repository()
 
     try:
-        created = client.post(
+        created_job = client.post(
             "/api/v1/civichr/job-description",
             headers=_staff_headers(),
             json={"title": "Planner I", "department": "Planning", "duties": ["Review permits"]},
         )
-        assert created.status_code == 200, created.text
+        assert created_job.status_code == 200, created_job.text
+        job_id = created_job.json()["draft_id"]
+        created_packet = client.post(
+            "/api/v1/civichr/onboarding-packet",
+            headers=_staff_headers(),
+            json={"role_title": "Clerk", "department": "Admin", "required_forms": ["I-9"]},
+        )
+        assert created_packet.status_code == 200, created_packet.text
+        packet_id = created_packet.json()["packet_id"]
         engine = sa.create_engine(db_url)
         try:
             with engine.begin() as connection:
                 connection.execute(sa.text("DROP TABLE job_description_records"))
+                connection.execute(sa.text("DROP TABLE onboarding_packet_records"))
         finally:
             engine.dispose()
 
         with caplog.at_level(logging.ERROR):
-            response = client.post(
-                "/api/v1/civichr/job-description",
-                headers=_staff_headers(),
-                json={
-                    "title": "SECRET_TITLE_ABC",
-                    "department": "SECRET_DEPT_DEF",
-                    "duties": ["SECRET_DUTY_GHI"],
-                },
+            responses = (
+                client.post(
+                    "/api/v1/civichr/job-description",
+                    headers=_staff_headers(),
+                    json={
+                        "title": "SECRET_TITLE_ABC",
+                        "department": "SECRET_DEPT_DEF",
+                        "duties": ["SECRET_DUTY_GHI"],
+                    },
+                ),
+                client.get(f"/api/v1/civichr/job-description/{job_id}", headers=_staff_headers()),
+                client.post(
+                    "/api/v1/civichr/onboarding-packet",
+                    headers=_staff_headers(),
+                    json={
+                        "role_title": "SECRET_ROLE_JKL",
+                        "department": "SECRET_ORG_MNO",
+                        "required_forms": ["SECRET_FORM_PQR"],
+                    },
+                ),
+                client.get(f"/api/v1/civichr/onboarding-packet/{packet_id}", headers=_staff_headers()),
             )
-        assert response.status_code == 503, response.text
+        for response in responses:
+            assert response.status_code == 503, response.text
         messages = [record.getMessage() for record in caplog.records]
-        assert any("HR workpaper persistence operation failed" in message for message in messages)
-        assert "SECRET_TITLE_ABC" not in caplog.text
-        assert "SECRET_DEPT_DEF" not in caplog.text
-        assert "SECRET_DUTY_GHI" not in caplog.text
+        assert sum("HR workpaper persistence operation failed" in message for message in messages) == 4
+        for secret in (
+            "SECRET_TITLE_ABC",
+            "SECRET_DEPT_DEF",
+            "SECRET_DUTY_GHI",
+            "SECRET_ROLE_JKL",
+            "SECRET_ORG_MNO",
+            "SECRET_FORM_PQR",
+        ):
+            assert secret not in caplog.text
     finally:
         _dispose_workpaper_repository()
         monkeypatch.delenv("CIVICHR_WORKPAPER_DB_URL")
@@ -305,21 +334,120 @@ def test_dropped_table_503_does_not_log_bound_parameters(
             db_path.unlink()
 
 
-def test_bad_workpaper_db_url_port_returns_actionable_503(monkeypatch) -> None:
+def test_persistence_failure_logs_only_exception_type(
+    monkeypatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("CIVICHR_WORKPAPER_DB_URL", "sqlite+pysqlite:///:memory:")
+    monkeypatch.setenv("CIVICHR_STAFF_API_KEY", "staff-token")
+    _dispose_workpaper_repository()
+    monkeypatch.setattr(
+        hr_main,
+        "_get_workpaper_repository",
+        lambda: _FailingRepository(SQLAlchemyError("damaged row contains SECRET_ROW_TEXT")),
+    )
+
+    try:
+        with caplog.at_level(logging.ERROR):
+            response = client.get(
+                "/api/v1/civichr/job-description/example", headers=_staff_headers()
+            )
+    finally:
+        _dispose_workpaper_repository()
+        monkeypatch.delenv("CIVICHR_WORKPAPER_DB_URL")
+        monkeypatch.delenv("CIVICHR_STAFF_API_KEY")
+
+    assert response.status_code == 503, response.text
+    assert "SECRET_ROW_TEXT" not in caplog.text
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(
+        "HR workpaper persistence operation failed (SQLAlchemyError)" in message
+        for message in messages
+    )
+
+
+def test_damaged_stored_json_returns_503(
+    monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    db_path = tmp_path / "civichr-damaged-json.db"
+    db_url = f"sqlite+pysqlite:///{db_path.as_posix()}"
+    monkeypatch.setenv("CIVICHR_WORKPAPER_DB_URL", db_url)
+    monkeypatch.setenv("CIVICHR_STAFF_API_KEY", "staff-token")
+    _dispose_workpaper_repository()
+
+    try:
+        created_job = client.post(
+            "/api/v1/civichr/job-description",
+            headers=_staff_headers(),
+            json={"title": "Planner I", "department": "Planning", "duties": ["Review permits"]},
+        )
+        assert created_job.status_code == 200, created_job.text
+        job_id = created_job.json()["draft_id"]
+        created_packet = client.post(
+            "/api/v1/civichr/onboarding-packet",
+            headers=_staff_headers(),
+            json={"role_title": "Clerk", "department": "Admin", "required_forms": ["I-9"]},
+        )
+        assert created_packet.status_code == 200, created_packet.text
+        packet_id = created_packet.json()["packet_id"]
+        engine = sa.create_engine(db_url)
+        try:
+            with engine.begin() as connection:
+                connection.execute(
+                    sa.text(
+                        "UPDATE job_description_records SET sections = :bad WHERE draft_id = :id"
+                    ),
+                    {"bad": "{SECRET_BAD_JSON", "id": job_id},
+                )
+                connection.execute(
+                    sa.text(
+                        "UPDATE onboarding_packet_records SET checklist = :bad WHERE packet_id = :id"
+                    ),
+                    {"bad": "null", "id": packet_id},
+                )
+        finally:
+            engine.dispose()
+
+        with caplog.at_level(logging.ERROR):
+            job_response = client.get(
+                f"/api/v1/civichr/job-description/{job_id}", headers=_staff_headers()
+            )
+            packet_response = client.get(
+                f"/api/v1/civichr/onboarding-packet/{packet_id}", headers=_staff_headers()
+            )
+        for response in (job_response, packet_response):
+            assert response.status_code == 503, response.text
+            detail = response.json()["detail"]
+            assert detail["message"] == "Townlight HR workpaper persistence is unavailable."
+            assert "CIVICHR_WORKPAPER_DB_URL" in detail["fix"]
+        messages = [record.getMessage() for record in caplog.records]
+        assert sum("HR workpaper persistence operation failed" in message for message in messages) == 2
+        assert "SECRET_BAD_JSON" not in caplog.text
+    finally:
+        _dispose_workpaper_repository()
+        monkeypatch.delenv("CIVICHR_WORKPAPER_DB_URL")
+        monkeypatch.delenv("CIVICHR_STAFF_API_KEY")
+        if db_path.exists():
+            db_path.unlink()
+
+
+def test_bad_workpaper_db_url_port_returns_actionable_503(
+    monkeypatch, caplog: pytest.LogCaptureFixture
+) -> None:
     monkeypatch.setenv("CIVICHR_WORKPAPER_DB_URL", "postgresql://u:p@localhost:abc/db")
     monkeypatch.setenv("CIVICHR_STAFF_API_KEY", "staff-token")
     _dispose_workpaper_repository()
 
     try:
-        post_response = client.post(
-            "/api/v1/civichr/job-description",
-            headers=_staff_headers(),
-            json={"title": "Planner I", "department": "Planning", "duties": ["Review permits"]},
-        )
-        get_response = client.get(
-            "/api/v1/civichr/job-description/example",
-            headers=_staff_headers(),
-        )
+        with caplog.at_level(logging.ERROR):
+            post_response = client.post(
+                "/api/v1/civichr/job-description",
+                headers=_staff_headers(),
+                json={"title": "Planner I", "department": "Planning", "duties": ["Review permits"]},
+            )
+            get_response = client.get(
+                "/api/v1/civichr/job-description/example",
+                headers=_staff_headers(),
+            )
     finally:
         _dispose_workpaper_repository()
         monkeypatch.delenv("CIVICHR_WORKPAPER_DB_URL")
@@ -330,6 +458,12 @@ def test_bad_workpaper_db_url_port_returns_actionable_503(monkeypatch) -> None:
         detail = response.json()["detail"]
         assert detail["message"] == "Townlight HR workpaper persistence is unavailable."
         assert "CIVICHR_WORKPAPER_DB_URL" in detail["fix"]
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(
+        "HR workpaper repository initialization failed" in message for message in messages
+    )
+    assert "u:p" not in caplog.text
+    assert "postgresql://" not in caplog.text
 
 
 @pytest.mark.parametrize(
