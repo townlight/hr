@@ -1,12 +1,16 @@
 """FastAPI runtime foundation for Townlight HR."""
 
 import os
+from typing import Annotated, Any
 
 from townlight_core import __version__ as CIVICCORE_VERSION
 from townlight_core.auth import AuthenticatedPrincipal, staff_key_gate
-from fastapi import Depends, FastAPI, Header, HTTPException, Response
-from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse
+from pydantic import AfterValidator, BaseModel
 
 from civichr import __version__
 from civichr.agent_ready import mount_hr_agent_ready
@@ -43,36 +47,69 @@ def favicon() -> Response:
 
     return Response(status_code=204)
 
+def _sanitize_for_json(value: Any) -> Any:
+    if isinstance(value, str):
+        return value.encode("utf-8", errors="replace").decode("utf-8")
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    if isinstance(value, list):
+        return [_sanitize_for_json(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _sanitize_for_json(item) for key, item in value.items()}
+    return value
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=422,
+        content={"detail": _sanitize_for_json(jsonable_encoder(exc.errors()))},
+    )
+
+
+def _require_utf8(value: str) -> str:
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise ValueError("Text must be valid UTF-8.") from exc
+    return value
+
+
+Utf8Text = Annotated[str, AfterValidator(_require_utf8)]
+
+
 class PolicyLookupRequest(BaseModel):
-    question: str
-    policy_titles: list[str]
+    question: Utf8Text
+    policy_titles: list[Utf8Text]
 class JobDescriptionRequest(BaseModel):
-    title: str
-    department: str
-    duties: list[str]
+    title: Utf8Text
+    department: Utf8Text
+    duties: list[Utf8Text]
 class OnboardingRequest(BaseModel):
-    role_title: str
-    department: str
-    required_forms: list[str]
+    role_title: Utf8Text
+    department: Utf8Text
+    required_forms: list[Utf8Text]
 class SourceReviewRequest(BaseModel):
-    source_titles: list[str]
+    source_titles: list[Utf8Text]
     approved_by_hr: bool = False
 class SensitiveReviewRequest(BaseModel):
-    topic: str
-    context_terms: list[str] = []
+    topic: Utf8Text
+    context_terms: list[Utf8Text] = []
 class HandbookSummaryRequest(BaseModel):
-    topic: str
-    source_title: str
-    policy_points: list[str]
+    topic: Utf8Text
+    source_title: Utf8Text
+    policy_points: list[Utf8Text]
 class ClassificationLookupRequest(BaseModel):
-    position_title: str
-    classification: str
-    salary_schedule_reference: str
+    position_title: Utf8Text
+    classification: Utf8Text
+    salary_schedule_reference: Utf8Text
 class TrainingChecklistRequest(BaseModel):
-    role_title: str
-    requirements: list[str]
+    role_title: Utf8Text
+    requirements: list[Utf8Text]
 class IntakeTemplateRequest(BaseModel):
-    template_type: str
+    template_type: Utf8Text
 
 @app.get("/")
 def root() -> dict[str, str]:
@@ -93,11 +130,14 @@ def job_description(
     _staff: AuthenticatedPrincipal | None = Depends(_require_workpaper_staff),
 ) -> dict[str, object]:
     if _workpaper_database_url() is not None:
-        stored = _get_workpaper_repository().create_job_description(
-            title=request.title,
-            department=request.department,
-            duties=request.duties,
-        )
+        try:
+            stored = _get_workpaper_repository().create_job_description(
+                title=request.title,
+                department=request.department,
+                duties=request.duties,
+            )
+        except (SQLAlchemyError, OSError) as exc:
+            raise _workpaper_unavailable_503() from exc
         return _stored_job_response(stored)
     payload = draft_job_description(request.title, request.department, request.duties).__dict__
     payload["draft_id"] = None
@@ -110,7 +150,10 @@ def get_job_description(
 ) -> dict[str, object]:
     if _workpaper_database_url() is None:
         raise HTTPException(status_code=503, detail={"message":"Townlight HR workpaper persistence is not configured.","fix":"Set CIVICHR_WORKPAPER_DB_URL to retrieve persisted job-description drafts."})
-    stored = _get_workpaper_repository().get_job_description(draft_id)
+    try:
+        stored = _get_workpaper_repository().get_job_description(draft_id)
+    except (SQLAlchemyError, OSError) as exc:
+        raise _workpaper_unavailable_503() from exc
     if stored is None:
         raise HTTPException(status_code=404, detail={"message":"Job-description draft record not found.","fix":"Use a draft_id returned by POST /api/v1/civichr/job-description."})
     return _stored_job_response(stored)
@@ -120,11 +163,14 @@ def onboarding_packet(
     _staff: AuthenticatedPrincipal | None = Depends(_require_workpaper_staff),
 ) -> dict[str, object]:
     if _workpaper_database_url() is not None:
-        stored = _get_workpaper_repository().create_onboarding_packet(
-            role_title=request.role_title,
-            department=request.department,
-            required_forms=request.required_forms,
-        )
+        try:
+            stored = _get_workpaper_repository().create_onboarding_packet(
+                role_title=request.role_title,
+                department=request.department,
+                required_forms=request.required_forms,
+            )
+        except (SQLAlchemyError, OSError) as exc:
+            raise _workpaper_unavailable_503() from exc
         return _stored_onboarding_response(stored)
     payload = build_onboarding_packet(request.role_title, request.department, request.required_forms).__dict__
     payload["packet_id"] = None
@@ -137,7 +183,10 @@ def get_onboarding_packet(
 ) -> dict[str, object]:
     if _workpaper_database_url() is None:
         raise HTTPException(status_code=503, detail={"message":"Townlight HR workpaper persistence is not configured.","fix":"Set CIVICHR_WORKPAPER_DB_URL to retrieve persisted onboarding packets."})
-    stored = _get_workpaper_repository().get_onboarding_packet(packet_id)
+    try:
+        stored = _get_workpaper_repository().get_onboarding_packet(packet_id)
+    except (SQLAlchemyError, OSError) as exc:
+        raise _workpaper_unavailable_503() from exc
     if stored is None:
         raise HTTPException(status_code=404, detail={"message":"Onboarding packet record not found.","fix":"Use a packet_id returned by POST /api/v1/civichr/onboarding-packet."})
     return _stored_onboarding_response(stored)
@@ -166,7 +215,16 @@ def intake_template(request: IntakeTemplateRequest) -> dict[str, object]:
     return draft_intake_template(request.template_type).__dict__
 
 def _workpaper_database_url() -> str | None:
-    return os.environ.get("CIVICHR_WORKPAPER_DB_URL")
+    return os.environ.get("CIVICHR_WORKPAPER_DB_URL", "").strip() or None
+
+def _workpaper_unavailable_503() -> HTTPException:
+    return HTTPException(
+        status_code=503,
+        detail={
+            "message": "Townlight HR workpaper persistence is unavailable.",
+            "fix": "Check CIVICHR_WORKPAPER_DB_URL and database connectivity, then retry.",
+        },
+    )
 
 def _get_workpaper_repository() -> HRWorkpaperRepository:
     global _workpaper_db_url, _workpaper_repository
@@ -175,8 +233,12 @@ def _get_workpaper_repository() -> HRWorkpaperRepository:
         raise RuntimeError("CIVICHR_WORKPAPER_DB_URL is not configured.")
     if _workpaper_repository is None or db_url != _workpaper_db_url:
         _dispose_workpaper_repository()
+        try:
+            repository = HRWorkpaperRepository(db_url=db_url)
+        except (SQLAlchemyError, ImportError, ValueError, OSError) as exc:
+            raise _workpaper_unavailable_503() from exc
+        _workpaper_repository = repository
         _workpaper_db_url = db_url
-        _workpaper_repository = HRWorkpaperRepository(db_url=db_url)
     return _workpaper_repository
 
 def _dispose_workpaper_repository() -> None:

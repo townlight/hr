@@ -22,9 +22,9 @@ HR and counsel review remain mandatory for HIPAA, FMLA, ADA, union agreement, di
 
 ## IT and technical guide
 
-Install with `python -m pip install -e ".[dev]"` and run with `python -m uvicorn civichr.main:app --host 127.0.0.1 --port 8138`.
+Install with `python -m pip install "git+https://github.com/townlight/core.git@90b54c3c56205173c70246b195e1f9bd1f5bd2a1"` then `python -m pip install -e ".[dev]"` and run with `python -m uvicorn civichr.main:app --host 127.0.0.1 --port 8138`. Townlight Core is not on PyPI, so install it from the pinned git commit first.
 
-Set `CIVICHR_WORKPAPER_DB_URL` to enable SQLAlchemy-backed job-description and onboarding-packet records. Leave it unset for deterministic stateless operation. When the database is configured, all four persisted workpaper routes require the staff key (`X-CivicHR-Staff-Key` matching `CIVICHR_STAFF_API_KEY`) with `X-CivicHR-Role: staff`; an unconfigured staff key returns `503`, and a missing/wrong role or key returns `403`.
+Set `CIVICHR_WORKPAPER_DB_URL` to enable SQLAlchemy-backed job-description and onboarding-packet records. Leave it unset for deterministic stateless operation. On unreleased `main`, when the database is configured, all four persisted workpaper routes require the staff key (`X-CivicHR-Staff-Key` matching `CIVICHR_STAFF_API_KEY`) with `X-CivicHR-Role: staff`; an unconfigured staff key returns `503`, and a missing/wrong role or key returns `403`. Released `0.1.1` does not protect these writes with a staff key.
 
 ```mermaid
 flowchart LR
@@ -61,10 +61,12 @@ Unreleased `main` adds a published discovery surface for automated assistants an
 flowchart LR
   Client["Human visitor or agent client"] --> Discovery["Discovery: /robots.txt, /llms.txt, /api/v1/public/openapi.json"]
   Client --> Public["Public routes: /, /civichr, public HR helper POST routes"]
-  Client --> AgentAPI["Operator controls + MCP: /api/v1/agent/*"]
+  Client --> AgentAPI["Operator controls: /api/v1/agent/policy, tokens, audit"]
+  Client --> MCP["MCP: /api/v1/agent/mcp (agent Bearer token)"]
   Discovery --> Policy["AgentAccessStore sidecar policy + rate limit"]
   Public --> Policy
   AgentAPI --> StaffKey["Staff key: CIVICHR_STAFF_API_KEY"]
+  MCP --> Policy
   Public --> HR["Townlight HR API"]
   HR --> Core["Townlight Core 1.3.0.dev6"]
   HR --> DB["Optional workpaper DB"]

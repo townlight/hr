@@ -9,7 +9,7 @@ Available in v0.1.1
 - Personnel-policy lookup outlines against HR-approved source titles.
 - Employee handbook plain-language summary drafts.
 - Job-description draft scaffolds from role context.
-- Optional SQLAlchemy-backed job-description and onboarding-packet workpaper records through CIVICHR_WORKPAPER_DB_URL, protected by the staff key (CIVICHR_STAFF_API_KEY, X-CivicHR-Staff-Key, X-CivicHR-Role: staff) when the database is configured.
+- Unreleased main only (not in released 0.1.1): optional SQLAlchemy-backed job-description and onboarding-packet workpaper records through CIVICHR_WORKPAPER_DB_URL; when the database is configured, all four persisted workpaper routes require the staff key (CIVICHR_STAFF_API_KEY, X-CivicHR-Staff-Key, X-CivicHR-Role: staff). Released 0.1.1 does not protect these writes with a staff key.
 - Salary schedule and position-classification reference lookup.
 - Onboarding packet and training requirement checklists.
 - Grievance/complaint intake templates only.
@@ -23,7 +23,7 @@ Not shipped yet
 - Grievance/complaint case tracking.
 - Personnel-file ingestion, PHI storage, background-check storage, or compensation-sensitive record storage.
 - Live LLM calls, cloud AI, or external HR/payroll connector runtime.
-- Staff SSO, HR approval queues, and external HR source connectors. v0.1.1 protects persisted workpapers with a staff key when the database is configured; later releases will expand workflow auth.
+- Staff SSO, HR approval queues, and external HR source connectors. Released 0.1.1 does not protect persisted workpaper writes with a staff key; unreleased main adds staff-key protection for all four persisted routes when the database is configured; later releases will expand workflow auth.
 
 Install and run locally
 
@@ -37,7 +37,7 @@ Townlight HR v0.1.1 is pinned to townlight-core==1.3.0.dev6. It is not on PyPI; 
 
 Open http://127.0.0.1:8138/civichr for the browser sample and http://127.0.0.1:8138/docs for FastAPI docs.
 
-Set CIVICHR_WORKPAPER_DB_URL to persist job-description drafts and onboarding packets. Without it, Townlight HR remains deterministic and stateless. When the database is configured, all four persisted workpaper routes require the staff key (X-CivicHR-Staff-Key matching CIVICHR_STAFF_API_KEY) with X-CivicHR-Role: staff; an unconfigured staff key returns 503, and a missing/wrong role or key returns 403.
+Set CIVICHR_WORKPAPER_DB_URL to persist job-description drafts and onboarding packets. Without it, Townlight HR remains deterministic and stateless. On unreleased main, when the database is configured, all four persisted workpaper routes require the staff key (X-CivicHR-Staff-Key matching CIVICHR_STAFF_API_KEY) with X-CivicHR-Role: staff; an unconfigured staff key returns 503, and a missing/wrong role or key returns 403. Released 0.1.1 does not protect these writes with a staff key.
 
 Agent-Ready Standard v1.0
 

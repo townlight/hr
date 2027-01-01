@@ -525,27 +525,37 @@ def test_persisted_workpaper_routes_require_staff_key_with_database_configured(
         assert not db_path.exists()
 
         # Persisted routes require the staff key when the database is configured.
-        missing_role = operator_client.post(
-            "/api/v1/civichr/job-description",
-            headers={"X-CivicHR-Staff-Key": "test-only-key"},
-            json=JOB_PAYLOAD,
+        persisted_routes = (
+            ("POST", "/api/v1/civichr/job-description", JOB_PAYLOAD),
+            ("GET", "/api/v1/civichr/job-description/example", None),
+            ("POST", "/api/v1/civichr/onboarding-packet", ONBOARDING_PAYLOAD),
+            ("GET", "/api/v1/civichr/onboarding-packet/example", None),
         )
-        assert missing_role.status_code == 403
-        assert missing_role.json()["detail"]["message"] == "Staff role required."
-        wrong_role = operator_client.post(
-            "/api/v1/civichr/job-description",
-            headers={"X-CivicHR-Staff-Key": "test-only-key", "X-CivicHR-Role": "viewer"},
-            json=JOB_PAYLOAD,
-        )
-        assert wrong_role.status_code == 403
-        assert wrong_role.json()["detail"]["message"] == "Staff role required."
-        wrong_key = operator_client.post(
-            "/api/v1/civichr/job-description",
-            headers={"X-CivicHR-Staff-Key": "not-the-key", "X-CivicHR-Role": "staff"},
-            json=JOB_PAYLOAD,
-        )
-        assert wrong_key.status_code == 403
-        assert wrong_key.json()["detail"]["message"] == "Staff API key is missing or invalid."
+        for method, path, payload in persisted_routes:
+            missing_role = operator_client.request(
+                method,
+                path,
+                headers={"X-CivicHR-Staff-Key": "test-only-key"},
+                json=payload,
+            )
+            assert missing_role.status_code == 403, path
+            assert missing_role.json()["detail"]["message"] == "Staff role required."
+            wrong_role = operator_client.request(
+                method,
+                path,
+                headers={"X-CivicHR-Staff-Key": "test-only-key", "X-CivicHR-Role": "viewer"},
+                json=payload,
+            )
+            assert wrong_role.status_code == 403, path
+            assert wrong_role.json()["detail"]["message"] == "Staff role required."
+            wrong_key = operator_client.request(
+                method,
+                path,
+                headers={"X-CivicHR-Staff-Key": "not-the-key", "X-CivicHR-Role": "staff"},
+                json=payload,
+            )
+            assert wrong_key.status_code == 403, path
+            assert wrong_key.json()["detail"]["message"] == "Staff API key is missing or invalid."
         assert not db_path.exists()
 
         repository = HRWorkpaperRepository(db_url=db_url)
@@ -612,29 +622,35 @@ def test_persisted_workpaper_routes_require_staff_key_with_database_configured(
                 json={"public_agents_enabled": False},
             )
             assert off.status_code == 200
-            still_saved = operator_client.post(
-                "/api/v1/civichr/job-description",
-                headers=STAFF_HEADERS,
-                json=JOB_PAYLOAD,
-            )
-            assert still_saved.status_code == 200, still_saved.text
-            assert still_saved.json()["draft_id"]
+            for path, payload in (
+                ("/api/v1/civichr/job-description", JOB_PAYLOAD),
+                ("/api/v1/civichr/onboarding-packet", ONBOARDING_PAYLOAD),
+            ):
+                still_saved = operator_client.post(
+                    path,
+                    headers=STAFF_HEADERS,
+                    json=payload,
+                )
+                assert still_saved.status_code == 200, (path, still_saved.text)
+                assert still_saved.json()["draft_id" if "job-description" in path else "packet_id"]
 
             # With the staff key unconfigured, persisted routes return 503.
             monkeypatch.delenv("CIVICHR_STAFF_API_KEY", raising=False)
-            unconfigured = operator_client.post(
-                "/api/v1/civichr/job-description",
-                headers=STAFF_HEADERS,
-                json=JOB_PAYLOAD,
-            )
-            assert unconfigured.status_code == 503
-            assert "Staff API key auth is not configured." in unconfigured.text
-            assert "CIVICHR_STAFF_API_KEY" in unconfigured.text
-            unconfigured_get = operator_client.get(
-                f"/api/v1/civichr/job-description/{draft_id}",
-                headers=STAFF_HEADERS,
-            )
-            assert unconfigured_get.status_code == 503
+            for method, path, payload in (
+                ("POST", "/api/v1/civichr/job-description", JOB_PAYLOAD),
+                ("GET", f"/api/v1/civichr/job-description/{draft_id}", None),
+                ("POST", "/api/v1/civichr/onboarding-packet", ONBOARDING_PAYLOAD),
+                ("GET", f"/api/v1/civichr/onboarding-packet/{packet_id}", None),
+            ):
+                unconfigured = operator_client.request(
+                    method,
+                    path,
+                    headers=STAFF_HEADERS,
+                    json=payload,
+                )
+                assert unconfigured.status_code == 503, path
+                assert "Staff API key auth is not configured." in unconfigured.text
+                assert "CIVICHR_STAFF_API_KEY" in unconfigured.text
         finally:
             repository.engine.dispose()
     finally:
@@ -997,3 +1013,56 @@ def test_odd_root_path_values_enforce_public_policy_and_rate_limit() -> None:
         second = client.get("/civichr")
         assert second.status_code == 429, (root_path, second.text)
         assert second.json()["error"]["code"] == "public_rate_limited"
+
+
+def test_newline_root_path_cannot_bypass_public_policy() -> None:
+    operator_client = _operator_client()
+    off = operator_client.put(
+        "/api/v1/agent/policy",
+        headers=STAFF_HEADERS,
+        json={"public_agents_enabled": False},
+    )
+    assert off.status_code == 200
+
+    for index, root_path in enumerate(("/hr\n", "/hr\r\n")):
+        wrapped = _UvicornRootPath(app, root_path)
+        client = TestClient(wrapped, client=(f"198.51.100.{80 + index}", 50000))
+        for path in (
+            "/civichr",
+            "/api/v1/civichr/policy-lookup",
+            "/api/v1/civichr/source-review",
+        ):
+            if path == "/civichr":
+                response = client.get(path)
+            else:
+                response = client.post(path, json=PUBLIC_POST_ROUTES[path])
+            assert response.status_code == 403, (root_path, path, response.text)
+            assert response.json()["error"]["code"] == "public_agents_disabled"
+
+
+def test_broken_utf8_text_returns_422_on_post_routes() -> None:
+    client = _client("198.51.100.90")
+    payloads = {
+        "/api/v1/civichr/policy-lookup": {
+            "question": "\ud800",
+            "policy_titles": ["Policy 4"],
+        },
+        "/api/v1/civichr/job-description": {
+            "title": "\ud800",
+            "department": "Planning",
+            "duties": ["Review permits"],
+        },
+        "/api/v1/civichr/onboarding-packet": {
+            "role_title": "Clerk",
+            "department": "Admin",
+            "required_forms": ["\ud800"],
+        },
+        "/api/v1/civichr/intake-template": {"template_type": "\ud800"},
+    }
+    for path, payload in payloads.items():
+        response = client.post(
+            path,
+            content=json.dumps(payload).encode("ascii"),
+            headers={"Content-Type": "application/json"},
+        )
+        assert response.status_code == 422, (path, response.text)

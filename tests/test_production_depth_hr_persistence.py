@@ -109,3 +109,55 @@ def test_get_onboarding_missing_id_returns_actionable_404(monkeypatch, tmp_path:
     assert detail["message"] == "Onboarding packet record not found."
     assert "POST /api/v1/civichr/onboarding-packet" in detail["fix"]
     db_path.unlink()
+
+
+def test_empty_workpaper_db_url_is_treated_as_unset(monkeypatch) -> None:
+    monkeypatch.setenv("CIVICHR_WORKPAPER_DB_URL", "")
+    monkeypatch.setenv("CIVICHR_STAFF_API_KEY", "staff-token")
+    _dispose_workpaper_repository()
+
+    stateless = client.post(
+        "/api/v1/civichr/job-description",
+        json={"title": "Planner I", "department": "Planning", "duties": ["Review permits"]},
+    )
+    job_get = client.get("/api/v1/civichr/job-description/example", headers=_staff_headers())
+    packet_get = client.get("/api/v1/civichr/onboarding-packet/example", headers=_staff_headers())
+
+    _dispose_workpaper_repository()
+    monkeypatch.delenv("CIVICHR_WORKPAPER_DB_URL")
+    monkeypatch.delenv("CIVICHR_STAFF_API_KEY")
+
+    assert stateless.status_code == 200
+    assert stateless.json()["draft_id"] is None
+    for response in (job_get, packet_get):
+        assert response.status_code == 503
+        detail = response.json()["detail"]
+        assert detail["message"] == "Townlight HR workpaper persistence is not configured."
+        assert "Set CIVICHR_WORKPAPER_DB_URL" in detail["fix"]
+
+
+def test_bad_workpaper_db_url_returns_actionable_503(monkeypatch) -> None:
+    monkeypatch.setenv("CIVICHR_WORKPAPER_DB_URL", "not-a-valid-database-url")
+    monkeypatch.setenv("CIVICHR_STAFF_API_KEY", "staff-token")
+    _dispose_workpaper_repository()
+
+    try:
+        post_response = client.post(
+            "/api/v1/civichr/job-description",
+            headers=_staff_headers(),
+            json={"title": "Planner I", "department": "Planning", "duties": ["Review permits"]},
+        )
+        get_response = client.get(
+            "/api/v1/civichr/onboarding-packet/example",
+            headers=_staff_headers(),
+        )
+    finally:
+        _dispose_workpaper_repository()
+        monkeypatch.delenv("CIVICHR_WORKPAPER_DB_URL")
+        monkeypatch.delenv("CIVICHR_STAFF_API_KEY")
+
+    for response in (post_response, get_response):
+        assert response.status_code == 503
+        detail = response.json()["detail"]
+        assert detail["message"] == "Townlight HR workpaper persistence is unavailable."
+        assert "CIVICHR_WORKPAPER_DB_URL" in detail["fix"]
